@@ -1,0 +1,14 @@
+# ExoClick ROI Monitor Bot — зависимости
+# Установка: pip install -r requirements.txt
+
+# Асинхронный HTTP-клиент
+httpx>=0.27.0,<1.0.0
+
+# Асинхронный драйвер SQLite
+aiosqlite>=0.20.0,<1.0.0
+
+# Планировщик задач (cron-расписание)
+APScheduler>=3.10.0,<4.0.0
+
+# Загрузка .env файлов
+python-dotenv>=1.0.0,<2.0.0

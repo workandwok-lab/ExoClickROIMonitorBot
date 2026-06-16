@@ -1,0 +1,232 @@
+================================================================
+ИНСТРУКЦИЯ: ЗАПУСК ExoClick ROI Monitor Bot НА ХОСТИНГЕ TIMEWEB
+================================================================
+
+1. ЧТО НУЖНО НА TIMEWEB
+------------------------
+- Тариф: VPS (виртуальный сервер) — минимальный тариф подойдёт
+- ОС: Ubuntu 22.04 / 24.04 LTS (рекомендуется)
+- После заказа VPS тебе придёт:
+  * IP-адрес сервера
+  * Имя пользователя (обычно root)
+  * Пароль (или SSH-ключ)
+
+
+2. ПОДКЛЮЧЕНИЕ К СЕРВЕРУ
+-------------------------
+Открой терминал (на Windows — PowerShell) и выполни:
+
+  ssh root@<IP-АДРЕС-СЕРВЕРА>
+
+Введи пароль, который прислал Timeweb.
+
+Если просит сменить пароль — смени.
+
+
+3. УСТАНОВКА PYTHON И ЗАВИСИМОСТЕЙ
+-----------------------------------
+После входа в сервер выполни по порядку:
+
+  # Обновление пакетов
+  apt update && apt upgrade -y
+
+  # Установка Python 3, pip, sqlite
+  apt install -y python3 python3-pip python3-venv sqlite3
+
+  # Проверка версии
+  python3 --version
+
+  # Создание директории для бота
+  mkdir -p /root/exoclick-bot
+  cd /root/exoclick-bot
+
+
+4. ЗАГРУЗКА ФАЙЛОВ БОТА
+------------------------
+Скопируй папку bot/ со своего компьютера на сервер.
+
+ВАРИАНТ A — через SCP (из PowerShell на твоём Windows):
+
+  # Открой PowerShell на своём компьютере,
+  # перейди в папку проекта:
+  cd C:\Users\Даниил\Documents\ExOnairAnalitycks\ExoClickROIMonitorBot
+
+  # Скопируй всю папку bot/ на сервер:
+  scp -r bot root@<IP-АДРЕС-СЕРВЕРА>:/root/exoclick-bot/
+
+  # Скопируй requirements.txt:
+  scp requirements.txt root@<IP-АДРЕС-СЕРВЕРА>:/root/exoclick-bot/
+
+ВАРИАНТ B — создать архив на Windows, распаковать на сервере:
+
+  # На Windows — заархивировать папку bot
+  # На сервере — загрузить архив через SFTP (например, WinSCP, FileZilla)
+  # или через wget если есть прямая ссылка.
+
+ВАРИАНТ C — создать файлы вручную через nano (долго, 30+ файлов).
+
+После копирования проверь на сервере:
+
+  ls -la /root/exoclick-bot/
+
+Должны быть видны папка bot/ и файл requirements.txt.
+
+
+5. НАСТРОЙКА ВИРТУАЛЬНОГО ОКРУЖЕНИЯ
+-------------------------------------
+
+  cd /root/exoclick-bot
+
+  # Создать виртуальное окружение
+  python3 -m venv venv
+
+  # Активировать
+  source venv/bin/activate
+
+  # Установить зависимости
+  pip install -r requirements.txt
+
+
+6. СОЗДАНИЕ .env ФАЙЛА
+-----------------------
+
+  nano /root/exoclick-bot/.env
+
+Вставь следующий текст (замени на свои реальные токены):
+
+EXOCLICK_API_TOKEN=твой_токен_ExoClick
+EXOCLICK_API_BASE_URL=https://api.exoclick.com/v2
+TELEGRAM_BOT_TOKEN=твой_токен_Telegram_бота
+TELEGRAM_CHAT_ID=128978753
+ROI_DROP_THRESHOLD=30.0
+CHECK_INTERVAL_MINUTES=60
+DB_PATH=./roi_bot.db
+LOG_FILE=./roi_bot.log
+LOG_LEVEL=INFO
+
+Сохрани: Ctrl+O, Enter
+Выйди: Ctrl+X
+
+ВАЖНО: TELEGRAM_CHAT_ID — это ID владельца (из .env).
+Остальные пользователи добавляются через команду /start в Telegram.
+
+
+7. ЗАПУСК БОТА
+--------------
+Самый надёжный способ — через tmux или screen (чтобы бот работал даже
+после закрытия SSH):
+
+  apt install -y screen
+
+  # Запустить сессию screen
+  screen -S exoclick-bot
+
+  # Активировать окружение и запустить бота
+  cd /root/exoclick-bot
+  source venv/bin/activate
+  python3 -m bot.main
+
+Бот запустится. Ты увидишь логи в реальном времени.
+
+Чтобы отключиться от screen (бот останется работать):
+  Ctrl+A, затем D
+
+Чтобы вернуться к screen:
+  screen -r exoclick-bot
+
+
+8. АВТОМАТИЧЕСКИЙ ЗАПУСК ПРИ ПЕРЕЗАГРУЗКЕ (ОПЦИОНАЛЬНО)
+---------------------------------------------------------
+Если хочешь, чтобы бот запускался сам при перезагрузке сервера:
+
+  nano /etc/systemd/system/exoclick-bot.service
+
+Вставь:
+
+[Unit]
+Description=ExoClick ROI Monitor Bot
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/exoclick-bot
+ExecStart=/root/exoclick-bot/venv/bin/python -m bot.main
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+
+Сохрани и выполни:
+
+  systemctl daemon-reload
+  systemctl enable exoclick-bot
+  systemctl start exoclick-bot
+
+Проверка статуса:
+
+  systemctl status exoclick-bot
+
+Просмотр логов:
+
+  journalctl -u exoclick-bot -f
+
+
+9. ПРОВЕРКА РАБОТЫ
+-------------------
+После запуска проверь лог:
+
+  tail -f /root/exoclick-bot/roi_bot.log
+
+Если бот запустился без ошибок, в логе будет:
+
+  Запуск ExoClick ROI Monitor Bot v1.0
+  Планировщик запущен...
+  Выполнение первого цикла проверки (startup warmup)...
+
+Затем бот начнёт опрашивать Telegram (getUpdates) каждые 3 секунды.
+
+Проверь Telegram:
+- Напиши боту /start — должен ответить приветствием
+- Дождись целого часа (00 минут UTC) — должны прийти алерты
+
+
+10. ПОЛЕЗНЫЕ КОМАНДЫ
+--------------------
+
+  # Посмотреть логи
+  tail -f /root/exoclick-bot/roi_bot.log
+
+  # Остановить бота (если через systemd)
+  systemctl stop exoclick-bot
+
+  # Запустить бота
+  systemctl start exoclick-bot
+
+  # Перезапустить бота
+  systemctl restart exoclick-bot
+
+  # Если бот запущен в screen
+  screen -r exoclick-bot    # подключиться
+  Ctrl+C                     # остановить
+  python3 -m bot.main       # запустить заново
+
+
+11. РЕШЕНИЕ ПРОБЛЕМ
+--------------------
+
+Проблема: ModuleNotFoundError: No module named 'bot'
+Решение: Запускать через python3 -m bot.main, находясь в папке /root/exoclick-bot
+
+Проблема: Ошибка подключения к ExoClick API
+Решение: Проверить EXOCLICK_API_TOKEN в .env
+
+Проблема: Бот не отвечает в Telegram
+Решение: Проверить TELEGRAM_BOT_TOKEN в .env.
+         Убедиться, что пользователь есть в bot/access_control.py (ALLOWED_USERS).
+
+Проблема: Бот не видит новые кампании
+Решение: Проверить статус кампании в ExoClick — должна быть активна (status=1).
+
+================================================================

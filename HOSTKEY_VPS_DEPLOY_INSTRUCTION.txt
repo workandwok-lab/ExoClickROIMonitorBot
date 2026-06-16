@@ -1,0 +1,216 @@
+================================================================
+ИНСТРУКЦИЯ ДЕПЛОЙМЕНТА ExoClick ROI Monitor Bot НА VPS (HOSTKEY)
+================================================================
+
+Эта инструкция предназначена для размещения и запуска бота на
+VPS, предоставленном Hostkey (или любой схожей Linux‑среде).
+Все команды приведены для Ubuntu/Debian‑based дистрибутивов.
+Если у вас другая ОС, команды могут немного отличаться.
+
+---
+
+1️⃣ ПОДКЛЮЧЕНИЕ К ВПС
+---------------------
+Получите IP‑адрес, логин (обычно `root`) и пароль/SSH‑ключ от
+Hostkey.  Подключитесь через SSH из терминала (Windows PowerShell,
+Git‑Bash, Linux/macOS Terminal):
+
+    ssh root@<IP_АДРЕС_ВАШЕГО_VPS>
+
+Если используется ключ, добавьте `-i /path/to/key`:
+
+    ssh -i ~/.ssh/your_key.pem root@<IP_АДРЕС>
+
+---
+
+2️⃣ ОБНОВЛЕНИЕ СИСТЕМЫ И УСТАНОВКА НЕОБХОДИМЫХ ПАКЕТОВ
+----------------------------------------------------------
+После входа выполните:
+
+    # Обновляем индексы пакетов и саму систему
+    apt update && apt upgrade -y
+
+    # Устанавливаем Python‑3, pip, venv и базовые утилиты
+    apt install -y python3 python3-pip python3-venv git curl wget build-essential
+
+    # Проверяем версии
+    python3 --version
+    pip3 --version
+
+---
+
+3️⃣ ПЕРЕХОД В ПАПКУ ДЛЯ РАЗМЕЩЕНИЯ ПРОЕКТА
+------------------------------------------------
+Выберите место, где будет храниться бот. Обычно используют
+`/opt` или домашний каталог.
+
+    cd /opt
+    mkdir exoclick-bot && cd exoclick-bot
+
+---
+
+4️⃣ КЛОНИРОВАНИЕ РЕПОЗИТОРИЯ (ЕСЛИ ОН В GIT) / ПЕРЕДАЧА ФАЙЛОВ
+------------------------------------------------------------------------
+Если проект размещён в публичном Git‑репо:
+
+    git clone https://github.com/your‑account/ExoClickROIMonitorBot.git .
+
+Если репо закрытый – используйте SSH‑ключ или скопируйте файлы через
+`scp` / SFTP:
+
+    # На вашем локальном компьютере (пример Windows PowerShell)
+    scp -r C:\Users\Даниил\Documents\ExOnairAnalitycks\ExoClickROIMonitorBot\* root@<IP>:/opt/exoclick-bot/
+
+Убедитесь, что в каталоге присутствуют:
+    bot/  requirements.txt  .env.example
+
+---
+
+5️⃣ СОЗДАНИЕ ВИРТУАЛЬНОГО ОКРУЖЕНИЯ И УСТАНОВКА ЗАВИСИМОСТЕЙ
+-----------------------------------------------------------------
+    # Создаём venv в каталоге проекта
+    python3 -m venv venv
+
+    # Активируем окружение
+    source venv/bin/activate
+
+    # Устанавливаем зависимости из requirements.txt
+    pip install --upgrade pip
+    pip install -r requirements.txt
+
+    # Проверяем, что установки прошли без ошибок
+    pip list
+
+---
+
+6️⃣ НАСТРОЙКА ФАЙЛА .env
+----------------------------
+Создайте файл `.env` в корне проекта (в том же каталоге, где находится
+`.env.example`).
+
+    cp .env.example .env
+    nano .env   # или любой ваш редактор
+
+Пример содержимого (замените на свои значения):
+
+    EXOCLICK_API_TOKEN=YOUR_EXOCLICK_TOKEN
+    EXOCLICK_API_BASE_URL=https://api.exoclick.com/v2
+    TELEGRAM_BOT_TOKEN=YOUR_TELEGRAM_BOT_TOKEN
+    TELEGRAM_CHAT_ID=128978753   # ID владельца (по умолчанию)
+    ROI_DROP_THRESHOLD=30.0
+    CHECK_INTERVAL_MINUTES=60
+    DB_PATH=./roi_bot.db
+    LOG_FILE=./roi_bot.log
+    LOG_LEVEL=INFO
+
+Сохраните (`Ctrl+O`, `Enter`, `Ctrl+X`).
+
+---
+
+7️⃣ ТЕСТОВЫЙ ЗАПУСК БОТА (В ПРИМАРНОМ ОКОНТУРЕ)
+-----------------------------------------------------
+Запустите бота в текущем терминале, чтобы убедиться, что всё работает:
+
+    python -m bot.main
+
+Вы должны увидеть в консоли сообщения вроде:
+    "Запуск ExoClick ROI Monitor Bot v1.0" ...
+Если появятся ошибки, проверьте переменные в `.env` и наличие
+Python‑модулей.
+
+Для остановки нажмите `Ctrl+C`.
+
+---
+
+8️⃣ НЕБЛОКИРУЮЩИЙ ФОНОВЫЙ ЗАПУСК (screen / tmux)
+-----------------------------------------------------
+Если вы хотите, чтобы бот работал после закрытия SSH‑сессии,
+используйте `screen` (или `tmux`).
+
+    apt install -y screen
+    screen -S exoclick-bot   # создаём новую сессию
+    source venv/bin/activate
+    python -m bot.main       # запуск
+
+Для выхода из сессии, не останавливая процесс:
+    Ctrl+A затем D
+
+Чтобы вернуться в сессию:
+    screen -r exoclick-bot
+
+---
+
+9️⃣ НАСТРОЙКА systemd‑СЕРВИСА (РЕКОМЕНДУЕМО)
+------------------------------------------------
+Создаём автозапускаемый сервис, чтобы бот стартовал вместе с ОС
+и сам рестартовался при падении.
+
+    nano /etc/systemd/system/exoclick-bot.service
+
+Вставьте следующее (проверьте пути к вашему проекту):
+
+[Unit]
+Description=ExoClick ROI Monitor Bot
+After=network.target
+
+[Service]
+Type=simple
+User=root      # или ваш пользователь, если не root
+WorkingDirectory=/opt/exoclick-bot
+ExecStart=/opt/exoclick-bot/venv/bin/python -m bot.main
+Restart=always
+RestartSec=10
+StandardOutput=append:/opt/exoclick-bot/roi_bot.log
+StandardError=append:/opt/exoclick-bot/roi_bot.log
+
+[Install]
+WantedBy=multi-user.target
+
+Сохраните (`Ctrl+O`, `Enter`, `Ctrl+X`).
+
+Перезагрузите systemd и включите сервис:
+
+    systemctl daemon-reload
+    systemctl enable exoclick-bot
+    systemctl start exoclick-bot
+
+Проверить статус:
+
+    systemctl status exoclick-bot
+    journalctl -u exoclick-bot -f   # живой вывод логов
+
+---
+
+🔧 ПОЛЕЗНЫЕ КОМАНДЫ ДЛЯ ОБСЛУЖИВАНИЯ
+-------------------------------------
+
+    # Перезапустить сервис после изменения кода/конфига
+    systemctl restart exoclick-bot
+
+    # Остановить/запустить вручную
+    systemctl stop exoclick-bot
+    systemctl start exoclick-bot
+
+    # Посмотреть последние строки лога
+    tail -n 100 /opt/exoclick-bot/roi_bot.log
+
+    # Сделать резервную копию БД (раз в день, через cron)
+    cp /opt/exoclick-bot/roi_bot.db /opt/exoclick-bot/backup/roi_bot_$(date +%F).db
+
+---
+
+⚠️ ВАЖНЫЕ МОМЕНТЫ
+--------------------
+* **Python ≥ 3.10** – без него `aiosqlite` и `httpx` не установятся.
+* **Открытый исходный код**: держите токены в `.env` в секрете, не
+  добавляйте файл в публичный репо.
+* **Telegram‑бот** работает в режиме polling – для этого не нужен
+  открытый порт, только исходящие соединения к `api.telegram.org`.
+* **ExoClick API** использует UTC‑время. Внутри бота уже применяется
+  `datetime.now(timezone.utc)`, так что в логах будет UTC.
+
+---
+
+✅ Готово! После выполнения всех шагов ваш ExoClick ROI Monitor Bot
+будет работать 24/7 на вашем VPS от Hostkey.
+================================================================
