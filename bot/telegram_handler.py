@@ -63,45 +63,55 @@ class TelegramMessageHandler:
         self.on_authorized = on_authorized
         self.storage = storage
         self._client: Optional[httpx.AsyncClient] = httpx.AsyncClient(
-            timeout=10.0,
+            timeout=30.0,
         )
         # Смещение для getUpdates (чтобы не обрабатывать одно сообщение дважды)
         self._offset: Optional[int] = None
         self._running = False
 
     async def _get_updates(self) -> list:
+        """Получить новые сообщения от Telegram API с автоматическим повтором.
+
+        * Делает запрос `getUpdates` с `timeout=5` (long‑polling).
+        * При `ConnectTimeout`/`ReadTimeout` повторяет запрос до трёх раз.
+        * После трёх подряд‑ошибок закрывает текущий `httpx.AsyncClient`
+          и создаёт новый – это избавляет от «залипающих» соединений в пуле.
+        * Возвращает список обновлений, либо пустой список, если всё‑равно не удалось.
         """
-        Получает новые обновления от Telegram Bot API (метод getUpdates).
-
-        Использует long polling с таймаутом 5 секунд.
-        Автоматически передаёт offset для подтверждения полученных обновлений.
-
-        Возвращает:
-            Список обновлений (update objects) или пустой список
-        """
-        params = {"timeout": 5}
-        if self._offset is not None:
-            params["offset"] = self._offset
-
-        try:
-            response = await self._client.get(
-                f"https://api.telegram.org/bot{self.bot_token}/getUpdates",
-                params=params,
-            )
-
-            if response.status_code == 200:
-                data = response.json()
-                if data.get("ok"):
-                    return data.get("result", [])
-            else:
-                logger.error(
-                    "Ошибка getUpdates: HTTP %s — %s",
-                    response.status_code, response.text,
+        max_attempts = 3
+        for attempt in range(1, max_attempts + 1):
+            params = {"timeout": 5}
+            if self._offset is not None:
+                params["offset"] = self._offset
+            try:
+                response = await self._client.get(
+                    f"https://api.telegram.org/bot{self.bot_token}/getUpdates",
+                    params=params,
                 )
-
-        except Exception as e:
-            logger.exception("Ошибка при получении обновлений: %s", e)
-
+                if response.status_code == 200:
+                    data = response.json()
+                    if data.get("ok"):
+                        return data.get("result", [])
+                else:
+                    logger.error(
+                        "Ошибка getUpdates: HTTP %s — %s",
+                        response.status_code, response.text,
+                    )
+            except (httpx.ConnectTimeout, httpx.ReadTimeout) as e:
+                logger.warning(
+                    "Telegram getUpdates попытка %d/%d завершилась %s",
+                    attempt, max_attempts, e.__class__.__name__,
+                )
+                if attempt == max_attempts:
+                    # Последний провал – пересоздаём клиент, чтобы избавиться от «залипающего» соединения
+                    await self._client.aclose()
+                    self._client = httpx.AsyncClient(timeout=30.0)
+                    logger.error("Создан новый httpx‑клиент после %d неудач getUpdates", max_attempts)
+                else:
+                    await asyncio.sleep(5)  # небольшая пауза перед повтором
+            except Exception as e:
+                logger.exception("Неожиданная ошибка при получении обновлений: %s", e)
+                break
         return []
 
     async def _send_message(self, chat_id: int, text: str):
